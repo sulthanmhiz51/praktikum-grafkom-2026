@@ -1,12 +1,16 @@
 @echo off
 setlocal
 
+set "NO_PAUSE=0"
+if /i "%~1"=="--no-pause" set "NO_PAUSE=1"
+
 set "CSC=%SystemRoot%\Microsoft.NET\Framework\v4.0.30319\csc.exe"
 if not exist "%CSC%" (
     set "CSC=%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 )
 if not exist "%CSC%" (
-    echo [ERROR] csc.exe (.NET Framework 4.5) tidak ditemukan di %SystemRoot%\Microsoft.NET\
+    echo [ERROR] csc.exe ^(.NET Framework 4.5^) tidak ditemukan di %SystemRoot%\Microsoft.NET\
+    if "%NO_PAUSE%"=="0" pause
     exit /b 1
 )
 
@@ -23,6 +27,7 @@ echo Building Praktikum1.exe with .NET Framework 4.5 csc.exe (C# 5.0)...
 
 if errorlevel 1 (
     echo [FAILED] Build Praktikum1 gagal.
+    if "%NO_PAUSE%"=="0" pause
     exit /b 1
 )
 

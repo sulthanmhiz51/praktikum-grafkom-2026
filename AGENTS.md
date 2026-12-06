@@ -85,6 +85,17 @@ Each practicum task lives in its own dedicated directory with a self-contained `
     - If Mono (`mcs`/`mono`) is available, compile with `mcs -langversion:5 ...` and execute the test `.exe` with `mono`.
     - If only the `dotnet` SDK is available on Linux, verify strict C# 5.0 syntax (`<LangVersion>5</LangVersion>`, `<ImplicitUsings>disable</ImplicitUsings>`, `<Nullable>disable</Nullable>`) and run the console test runner via a temporary scratch project outside tracked files (e.g., in `/tmp`), without committing any SDK-style `.csproj` or `.NET 8` targets into the repository.
 
+- **Error Handling & No-Immediate-Exit Rule (CRITICAL):**
+  Every executable and script **MUST** wait for user acknowledgment when an error occurs so the window never flashes and closes before the user can see what went wrong:
+  - **WinForms GUI Executables (`Program.cs`):**
+    - Call `Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);`, attach handlers to `Application.ThreadException` and `AppDomain.CurrentDomain.UnhandledException`, and wrap startup (`Application.EnableVisualStyles()`, `Application.SetCompatibleTextRenderingDefault(false)`, `Application.Run(new MainForm())`) in `try { ... } catch (Exception ex)`.
+    - Display the full error message and stack trace (`ex.ToString()`) in a modal `MessageBox.Show(..., MessageBoxButtons.OK, MessageBoxIcon.Error)` so the process blocks until the user reads the error and clicks OK.
+  - **Console Executables (e.g., `Tests/TestRunner.cs`):**
+    - Wrap `Main(string[] args)` in `try { ... } catch (Exception ex)` to print `ex.ToString()` and set exit code `1`.
+    - On any unhandled exception or failed test run (exit code `!= 0`), prompt `"Press Enter to exit..."` and call `Console.ReadLine()` before returning — guarded by `if (!noPause && !Console.IsInputRedirected)` (where `--no-pause` is an optional CLI flag) so interactive Windows 8 runs stay open on error while non-interactive automated/CI runs never hang.
+  - **Batch Scripts (`build.bat`, `test.bat`):**
+    - On any error (`csc.exe` not found, compile failure, or test failure), print the error and run `if /i not "%~1"=="--no-pause" pause` before `exit /b 1` so double-clicking a `.bat` file on Windows 8 keeps the console window open to show the error output.
+
 - **Persistent GDI+ Rendering:** Prefer drawing inside `Paint` event handlers (using `e.Graphics`) or rendering onto a `Bitmap` assigned to a `PictureBox.Image` rather than transient `CreateGraphics()` calls, so graphics survive window repaints/resizes.
 
 ## Coding & Documentation Conventions
