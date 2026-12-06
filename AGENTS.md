@@ -99,6 +99,7 @@ Each practicum task lives in its own dedicated directory with a self-contained `
 - **Persistent GDI+ Rendering:** Prefer drawing inside `Paint` event handlers (using `e.Graphics`) or rendering onto a `Bitmap` assigned to a `PictureBox.Image` rather than transient `CreateGraphics()` calls, so graphics survive window repaints/resizes.
 
 ## Coding & Documentation Conventions
+- **Keep It Simple (Tugas Only):** Focus on implementing the *Tugas Praktikum* deliverables cleanly and simply — skip *Latihan* (practice exercises) unless explicitly requested. Avoid unnecessary helper files, decorative banners, or over-engineered UI; keep the code concise, direct, and easy to read for the *Laporan Praktikum*.
 - Write clear, well-commented C# 5.0 code (comments explaining algorithm steps are required for the course's *Laporan Praktikum*).
 - Keep each practicum self-contained inside its own directory (`praktikum-1/`, `praktikum-2/`, `praktikum-3/`, `praktikum-4/`) with its own MSBuild 4.0 `.csproj` and `build.bat` (plus `test.bat` where applicable) so tasks do not interfere with one another.
 - Always verify C# 5.0 compilation and run the test suite before finishing a task.
