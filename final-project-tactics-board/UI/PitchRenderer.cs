@@ -45,9 +45,16 @@ namespace TacticsBoard.UI
         public static readonly int ArgbShadow = Color.FromArgb(255, 14, 38, 30).ToArgb();
         public static readonly int ArgbBallOutline = Color.FromArgb(255, 30, 30, 30).ToArgb();
         public static readonly int ArgbSelectedRing = Color.FromArgb(255, 255, 255, 160).ToArgb();
+        public static readonly int ArgbPassArrow = Color.FromArgb(255, 244, 208, 63).ToArgb();    // #F4D03F
+        public static readonly int ArgbRunArrow = Color.FromArgb(255, 93, 173, 226).ToArgb();     // #5DADE2
+        public static readonly int ArgbVisionCone = Color.FromArgb(255, 182, 158, 72).ToArgb();
+        public static readonly int ArgbVisionConeSelected = Color.FromArgb(255, 244, 208, 63).ToArgb();
 
         public const int PlayerDrawRadius = 13;
         public const int BallDrawRadius = 7;
+        public const double ArrowBarbLength = 12.0;
+        public const double VisionConeLength = 42.0;
+        public const double VisionConeHalfAngleDeg = 25.0;
 
         private PixelBuffer buffer;
         private Font jerseyFont;
@@ -216,7 +223,59 @@ namespace TacticsBoard.UI
         }
 
         /// <summary>
-        /// Renders the entire pitch + players + ball into the off-screen PixelBuffer and draws to target Graphics.
+        /// Computes the two arrowhead barb segments by rotating a canonical barb template around the arrow tip
+        /// using 3x3 homogeneous rotation (Transform2D.RotationAroundPointMatrix).
+        /// </summary>
+        public static Segment2D[] GetArrowHeadBarbs(Segment2D shaft, double barbLength)
+        {
+            double dx = shaft.End.X - shaft.Start.X;
+            double dy = shaft.End.Y - shaft.Start.Y;
+            if (((dx * dx) + (dy * dy)) < 1e-6)
+            {
+                return new Segment2D[0];
+            }
+
+            double angleDeg = Math.Atan2(dy, dx) * 180.0 / Math.PI;
+            Point2D tip = shaft.End;
+            Point2D backTemplate = new Point2D(tip.X - barbLength, tip.Y);
+
+            const double barbSpreadDeg = 28.0;
+            double[,] rotLeft = Transform2D.RotationAroundPointMatrix(angleDeg + barbSpreadDeg, false, tip.X, tip.Y);
+            double[,] rotRight = Transform2D.RotationAroundPointMatrix(angleDeg - barbSpreadDeg, false, tip.X, tip.Y);
+
+            Point2D leftEnd = Transform2D.ApplyPoint(backTemplate, rotLeft);
+            Point2D rightEnd = Transform2D.ApplyPoint(backTemplate, rotRight);
+
+            return new Segment2D[]
+            {
+                new Segment2D(tip, leftEnd),
+                new Segment2D(tip, rightEnd)
+            };
+        }
+
+        /// <summary>
+        /// Computes the two boundary rays of a player's vision cone rotated around (center.X, center.Y)
+        /// using 3x3 homogeneous rotation (Transform2D.RotationAroundPointMatrix).
+        /// </summary>
+        public static Segment2D[] GetVisionConeEdges(Point2D center, double facingAngleDeg, double coneLength, double halfAngleDeg)
+        {
+            Point2D forwardTemplate = new Point2D(center.X + coneLength, center.Y);
+            double[,] rotLeft = Transform2D.RotationAroundPointMatrix(facingAngleDeg - halfAngleDeg, false, center.X, center.Y);
+            double[,] rotRight = Transform2D.RotationAroundPointMatrix(facingAngleDeg + halfAngleDeg, false, center.X, center.Y);
+
+            Point2D leftTip = Transform2D.ApplyPoint(forwardTemplate, rotLeft);
+            Point2D rightTip = Transform2D.ApplyPoint(forwardTemplate, rotRight);
+
+            return new Segment2D[]
+            {
+                new Segment2D(center, leftTip),
+                new Segment2D(center, rightTip)
+            };
+        }
+
+        /// <summary>
+        /// Renders the entire pitch + vision cones + tactical arrows + players + ball into the off-screen PixelBuffer
+        /// and blits the result to targetGraphics.
         /// </summary>
         public void Render(Graphics targetGraphics, Size canvasSize, RectBounds pitchBounds, TacticsState state)
         {
@@ -268,7 +327,27 @@ namespace TacticsBoard.UI
                 }
             }
 
-            // 4. Player tokens (filled disc + Bresenham circle rim)
+            // 4. Player orientation / vision cones via Transform2D arbitrary-center rotation + Bresenham
+            if (state.ShowVisionCones)
+            {
+                for (int i = 0; i < state.Players.Count; i++)
+                {
+                    bool isSelected = (i == state.SelectedPlayerIndex);
+                    DrawVisionCone(state.Players[i], isSelected);
+                }
+            }
+
+            // 5. Tactical arrows (solid gold pass / dashed cyan run) + rotated Bresenham arrowheads
+            for (int i = 0; i < state.Arrows.Count; i++)
+            {
+                DrawTacticalArrow(state.Arrows[i]);
+            }
+            if (state.HasPreviewArrow && state.PreviewArrow != null)
+            {
+                DrawTacticalArrow(state.PreviewArrow);
+            }
+
+            // 6. Player tokens (filled disc + Bresenham circle rim)
             for (int i = 0; i < state.Players.Count; i++)
             {
                 PlayerToken p = state.Players[i];
@@ -282,7 +361,7 @@ namespace TacticsBoard.UI
                 this.buffer.DrawCircle(px, py, PlayerDrawRadius, rimArgb, 2);
             }
 
-            // 5. Ball token (white disc + dark Bresenham outline)
+            // 7. Ball token (white disc + dark Bresenham outline)
             int bx = (int)Math.Round(state.Ball.Position.X);
             int by = (int)Math.Round(state.Ball.Position.Y);
             this.buffer.FillCircle(bx + 1, by + 2, BallDrawRadius, ArgbShadow);
@@ -290,7 +369,7 @@ namespace TacticsBoard.UI
             this.buffer.DrawCircle(bx, by, BallDrawRadius, state.IsBallSelected ? ArgbSelectedRing : ArgbBallOutline, 2);
             this.buffer.FillCircle(bx, by, 2, ArgbBallOutline);
 
-            // 6. Blit pixel buffer to screen in one pass
+            // 8. Blit pixel buffer to screen in one pass
             this.buffer.CommitToBitmap();
             targetGraphics.DrawImageUnscaled(this.buffer.Bitmap, 0, 0);
 
@@ -321,6 +400,68 @@ namespace TacticsBoard.UI
                 int nextX = x0 + ((i + 1) * totalW) / stripeCount;
                 int stripeColor = (i % 2 == 0) ? ArgbTurfLight : ArgbTurfDark;
                 this.buffer.FillRect(sx, y0, nextX - sx, totalH, stripeColor);
+            }
+        }
+
+        private void DrawVisionCone(PlayerToken player, bool isSelected)
+        {
+            int color = isSelected ? ArgbVisionConeSelected : ArgbVisionCone;
+            int thickness = isSelected ? 2 : 1;
+            Segment2D[] edges = GetVisionConeEdges(
+                player.Position,
+                player.FacingAngleDeg,
+                VisionConeLength,
+                VisionConeHalfAngleDeg);
+
+            for (int i = 0; i < edges.Length; i++)
+            {
+                this.buffer.DrawLine(
+                    (int)Math.Round(edges[i].Start.X),
+                    (int)Math.Round(edges[i].Start.Y),
+                    (int)Math.Round(edges[i].End.X),
+                    (int)Math.Round(edges[i].End.Y),
+                    color,
+                    thickness);
+            }
+
+            this.buffer.DrawArc(
+                (int)Math.Round(player.Position.X),
+                (int)Math.Round(player.Position.Y),
+                (int)Math.Round(VisionConeLength),
+                player.FacingAngleDeg - VisionConeHalfAngleDeg,
+                VisionConeHalfAngleDeg * 2.0,
+                color,
+                thickness);
+        }
+
+        private void DrawTacticalArrow(TacticalArrow arrow)
+        {
+            Segment2D seg = arrow.Segment;
+            int x1 = (int)Math.Round(seg.Start.X);
+            int y1 = (int)Math.Round(seg.Start.Y);
+            int x2 = (int)Math.Round(seg.End.X);
+            int y2 = (int)Math.Round(seg.End.Y);
+            int color = arrow.IsPass ? ArgbPassArrow : ArgbRunArrow;
+
+            if (arrow.IsPass)
+            {
+                this.buffer.DrawLine(x1, y1, x2, y2, color, 2);
+            }
+            else
+            {
+                this.buffer.DrawDashedLine(x1, y1, x2, y2, 7, 5, color, 2);
+            }
+
+            Segment2D[] barbs = GetArrowHeadBarbs(seg, ArrowBarbLength);
+            for (int i = 0; i < barbs.Length; i++)
+            {
+                this.buffer.DrawLine(
+                    (int)Math.Round(barbs[i].Start.X),
+                    (int)Math.Round(barbs[i].Start.Y),
+                    (int)Math.Round(barbs[i].End.X),
+                    (int)Math.Round(barbs[i].End.Y),
+                    color,
+                    2);
             }
         }
 

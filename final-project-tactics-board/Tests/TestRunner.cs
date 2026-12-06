@@ -36,6 +36,8 @@ namespace TacticsBoard.Tests
                 RunTest("BresenhamCircle_ArcFilteringAndWrapAround", new Action(TestBresenhamCircleArc));
                 RunTest("CohenSutherland_AllClipCases", new Action(TestCohenSutherlandClipper));
                 RunTest("ViewportMapper_ModuleExampleAndValidation", new Action(TestViewportMapper));
+                RunTest("Transform2D_ArrowHeadRotationGeometry", new Action(TestArrowHeadRotationGeometry));
+                RunTest("Transform2D_PitchCenterMirrorRoundTrip", new Action(TestPitchCenterMirrorRoundTrip));
 
                 Console.WriteLine();
                 Console.WriteLine(string.Format("Summary: {0} passed, {1} failed.", passedCount, failedCount));
@@ -500,6 +502,65 @@ namespace TacticsBoard.Tests
                 threwZeroH = true;
             }
             AssertTrue(threwZeroH, "Zero-height window must throw ArgumentException");
+        }
+
+        // ============================================================
+        // 7. Task 03 Tactical Transform Tests (Arrowheads & Mirror Tactic)
+        // ============================================================
+
+        private static void TestArrowHeadRotationGeometry()
+        {
+            // Horizontal arrow pointing right from (0, 50) -> (100, 50), angle = 0 deg
+            Point2D tip = new Point2D(100.0, 50.0);
+            double barbLen = 12.0;
+            Point2D backTemplate = new Point2D(tip.X - barbLen, tip.Y);
+
+            double[,] rotLeft = Transform2D.RotationAroundPointMatrix(30.0, false, tip.X, tip.Y);
+            double[,] rotRight = Transform2D.RotationAroundPointMatrix(-30.0, false, tip.X, tip.Y);
+            Point2D leftEnd = Transform2D.ApplyPoint(backTemplate, rotLeft);
+            Point2D rightEnd = Transform2D.ApplyPoint(backTemplate, rotRight);
+
+            // Both barbs must have exact length barbLen from tip and symmetric Y around tip.Y
+            double distLeft = Math.Sqrt(((leftEnd.X - tip.X) * (leftEnd.X - tip.X)) + ((leftEnd.Y - tip.Y) * (leftEnd.Y - tip.Y)));
+            double distRight = Math.Sqrt(((rightEnd.X - tip.X) * (rightEnd.X - tip.X)) + ((rightEnd.Y - tip.Y) * (rightEnd.Y - tip.Y)));
+            AssertClose(barbLen, distLeft, "Left barb length");
+            AssertClose(barbLen, distRight, "Right barb length");
+            AssertTrue(leftEnd.X < tip.X && rightEnd.X < tip.X, "Both barbs point backward behind tip");
+            AssertClose(leftEnd.X, rightEnd.X, "Barbs symmetric X");
+            AssertClose(tip.Y - leftEnd.Y, rightEnd.Y - tip.Y, "Barbs symmetric Y");
+        }
+
+        private static void TestPitchCenterMirrorRoundTrip()
+        {
+            double pitchCenterX = 450.0;
+            double[,] mirrorMtu = Transform2D.ReflectionAcrossVerticalLineMatrix(pitchCenterX);
+
+            List<Point2D> squad = new List<Point2D>();
+            squad.Add(new Point2D(120.0, 270.0));
+            squad.Add(new Point2D(310.5, 140.25));
+            squad.Add(new Point2D(690.0, 410.0));
+
+            Segment2D passArrow = new Segment2D(200.0, 180.0, 520.0, 310.0);
+
+            // First mirror
+            List<Point2D> mirroredSquad = Transform2D.ApplyPoints(squad, mirrorMtu);
+            Segment2D mirroredArrow = Transform2D.ApplySegment(passArrow, mirrorMtu);
+
+            AssertPoint(780.0, 270.0, mirroredSquad[0], "Mirrored GK");
+            AssertPoint(589.5, 140.25, mirroredSquad[1], "Mirrored CM");
+            AssertPoint(700.0, 180.0, mirroredArrow.Start, "Mirrored arrow start");
+            AssertPoint(380.0, 310.0, mirroredArrow.End, "Mirrored arrow end");
+
+            // Second mirror must restore every coordinate identically
+            List<Point2D> restoredSquad = Transform2D.ApplyPoints(mirroredSquad, mirrorMtu);
+            Segment2D restoredArrow = Transform2D.ApplySegment(mirroredArrow, mirrorMtu);
+
+            for (int i = 0; i < squad.Count; i++)
+            {
+                AssertPoint(squad[i].X, squad[i].Y, restoredSquad[i], "Round-trip player " + i);
+            }
+            AssertPoint(passArrow.Start.X, passArrow.Start.Y, restoredArrow.Start, "Round-trip arrow start");
+            AssertPoint(passArrow.End.X, passArrow.End.Y, restoredArrow.End, "Round-trip arrow end");
         }
     }
 }

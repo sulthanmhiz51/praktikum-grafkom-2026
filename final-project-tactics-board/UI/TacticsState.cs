@@ -55,7 +55,27 @@ namespace TacticsBoard.UI
     }
 
     /// <summary>
-    /// Shared tactical board state holding 11v11 players, ball, active tool, and selection.
+    /// Represents a tactical annotation arrow: IsPass=true (solid gold pass) or IsPass=false (dashed cyan run).
+    /// </summary>
+    public class TacticalArrow
+    {
+        public Segment2D Segment;
+        public bool IsPass;
+
+        public TacticalArrow(Segment2D segment, bool isPass)
+        {
+            this.Segment = segment;
+            this.IsPass = isPass;
+        }
+
+        public TacticalArrow Clone()
+        {
+            return new TacticalArrow(this.Segment, this.IsPass);
+        }
+    }
+
+    /// <summary>
+    /// Shared tactical board state holding 11v11 players, ball, arrows, vision-cone toggle, active tool, and selection.
     /// </summary>
     public class TacticsState
     {
@@ -64,6 +84,11 @@ namespace TacticsBoard.UI
 
         public List<PlayerToken> Players;
         public BallToken Ball;
+        public List<TacticalArrow> Arrows;
+        public bool HasPreviewArrow;
+        public TacticalArrow PreviewArrow;
+        public bool ShowVisionCones;
+
         public TacticalTool ActiveTool;
         public string ActiveFormation;
         public int SelectedPlayerIndex;
@@ -73,6 +98,10 @@ namespace TacticsBoard.UI
         {
             this.Players = new List<PlayerToken>();
             this.Ball = new BallToken(new Point2D(0.0, 0.0));
+            this.Arrows = new List<TacticalArrow>();
+            this.HasPreviewArrow = false;
+            this.PreviewArrow = null;
+            this.ShowVisionCones = true;
             this.ActiveTool = TacticalTool.DragPlayer;
             this.ActiveFormation = "4-3-3";
             this.SelectedPlayerIndex = -1;
@@ -108,6 +137,39 @@ namespace TacticsBoard.UI
             }
 
             return bestIndex;
+        }
+
+        /// <summary>
+        /// Mirrors all players, facing angles, ball, and tactical arrows horizontally across x = pitchCenterX
+        /// using the 3x3 homogeneous reflection matrix Transform2D.ReflectionAcrossVerticalLineMatrix.
+        /// </summary>
+        public void MirrorHorizontally(double pitchCenterX)
+        {
+            double[,] mirrorMtu = Transform2D.ReflectionAcrossVerticalLineMatrix(pitchCenterX);
+
+            for (int i = 0; i < this.Players.Count; i++)
+            {
+                PlayerToken p = this.Players[i];
+                p.Position = Transform2D.ApplyPoint(p.Position, mirrorMtu);
+                p.FacingAngleDeg = NormalizeAngleDeg(180.0 - p.FacingAngleDeg);
+            }
+
+            this.Ball.Position = Transform2D.ApplyPoint(this.Ball.Position, mirrorMtu);
+
+            for (int i = 0; i < this.Arrows.Count; i++)
+            {
+                this.Arrows[i].Segment = Transform2D.ApplySegment(this.Arrows[i].Segment, mirrorMtu);
+            }
+        }
+
+        public static double NormalizeAngleDeg(double deg)
+        {
+            double a = deg % 360.0;
+            if (a < 0.0)
+            {
+                a += 360.0;
+            }
+            return a;
         }
     }
 }

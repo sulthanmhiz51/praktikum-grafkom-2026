@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Drawing;
 using System.Windows.Forms;
 using TacticsBoard.Core;
@@ -22,8 +23,13 @@ namespace TacticsBoard.UI
 
         private TacticsState state;
         private PitchRenderer pitchRenderer;
+        private PlayAnimator animator;
         private RectBounds pitchBounds;
         private bool hasInitializedPitch;
+
+        // Timer-driven playback (30-60 FPS)
+        private Timer playbackTimer;
+        private Stopwatch frameStopwatch;
 
         // Cached fonts disposed in Dispose(bool)
         private Font headerFont;
@@ -46,23 +52,34 @@ namespace TacticsBoard.UI
         private Button btnToolZoom;
         private Button btnMirrorTactic;
         private Button btnClearArrows;
+        private CheckBox chkVisionCones;
 
         // Right sidebar — Bottom (Playback Controls)
         private Label lblKeyframeStatus;
         private Button btnAddKeyframe;
         private Button btnPlayPause;
         private Button btnResetPlayback;
+        private Button btnClearKeyframes;
         private ComboBox cmbSpeed;
 
-        // Drag state
+        // Mouse interaction state
         private bool isDraggingToken;
+        private bool isRotatingPlayer;
+        private bool isDrawingArrow;
         private double dragOffsetX;
         private double dragOffsetY;
+        private Point2D arrowDragStart;
 
         public MainForm()
         {
             this.state = new TacticsState();
             this.pitchRenderer = new PitchRenderer();
+            this.animator = new PlayAnimator();
+            this.frameStopwatch = new Stopwatch();
+            this.playbackTimer = new Timer();
+            this.playbackTimer.Interval = 16; // ~60 FPS
+            this.playbackTimer.Tick += new EventHandler(OnPlaybackTick);
+
             this.headerFont = new Font("Segoe UI", 9f, FontStyle.Bold);
             this.uiFont = new Font("Segoe UI", 8.5f, FontStyle.Regular);
             this.smallFont = new Font("Segoe UI", 8f, FontStyle.Regular);
@@ -74,8 +91,8 @@ namespace TacticsBoard.UI
         private void InitializeComponents()
         {
             this.Text = "2D Football Tactics Board & Play Animator — Grafika Komputer";
-            this.ClientSize = new Size(1260, 740);
-            this.MinimumSize = new Size(1060, 660);
+            this.ClientSize = new Size(1260, 748);
+            this.MinimumSize = new Size(1060, 680);
             this.StartPosition = FormStartPosition.CenterScreen;
             this.BackColor = SidebarBg;
             this.ForeColor = Color.White;
@@ -102,7 +119,7 @@ namespace TacticsBoard.UI
             this.lblStatus.Font = this.smallFont;
             this.lblStatus.TextAlign = ContentAlignment.MiddleLeft;
             this.lblStatus.Padding = new Padding(10, 0, 10, 0);
-            this.lblStatus.Text = "Mode: Drag Player | Drag any player token or the ball to reposition.";
+            this.lblStatus.Text = "Mode: Drag Player | Left-drag: move token | Right-drag player: rotate vision cone.";
 
             leftHost.Controls.Add(this.mainPitchCanvas);
             leftHost.Controls.Add(this.lblStatus);
@@ -115,30 +132,31 @@ namespace TacticsBoard.UI
             sidebar.Padding = new Padding(12);
 
             BuildZoomCard(sidebar, 12);
-            BuildToolsCard(sidebar, 286);
-            BuildPlaybackCard(sidebar, 536);
+            BuildToolsCard(sidebar, 282);
+            BuildPlaybackCard(sidebar, 552);
 
             // Add Fill control first, Dock.Right second so docking order reserves right column cleanly
             this.Controls.Add(leftHost);
             this.Controls.Add(sidebar);
 
             UpdateToolButtonStyles();
+            UpdatePlaybackStatusLabel();
         }
 
         private void BuildZoomCard(Panel sidebar, int topY)
         {
-            Panel card = CreateCard(sidebar, topY, 262);
+            Panel card = CreateCard(sidebar, topY, 260);
             AddCardHeader(card, "TACTICAL ZOOM VIEWPORT");
 
             this.zoomViewportCanvas = new CanvasPanel();
-            this.zoomViewportCanvas.SetBounds(12, 34, 312, 192);
+            this.zoomViewportCanvas.SetBounds(12, 34, 312, 190);
             this.zoomViewportCanvas.BackColor = TurfBg;
             this.zoomViewportCanvas.BorderStyle = BorderStyle.FixedSingle;
             this.zoomViewportCanvas.Paint += new PaintEventHandler(OnZoomViewportPaint);
             card.Controls.Add(this.zoomViewportCanvas);
 
             this.lblZoomInfo = new Label();
-            this.lblZoomInfo.SetBounds(12, 232, 312, 20);
+            this.lblZoomInfo.SetBounds(12, 230, 312, 20);
             this.lblZoomInfo.ForeColor = MutedText;
             this.lblZoomInfo.Font = this.smallFont;
             this.lblZoomInfo.Text = "Zoom Window: Ready for Task 04 (Cohen-Sutherland)";
@@ -147,7 +165,7 @@ namespace TacticsBoard.UI
 
         private void BuildToolsCard(Panel sidebar, int topY)
         {
-            Panel card = CreateCard(sidebar, topY, 238);
+            Panel card = CreateCard(sidebar, topY, 260);
             AddCardHeader(card, "FORMATIONS & TACTICAL TOOLS");
 
             Label lblForm = new Label();
@@ -170,54 +188,71 @@ namespace TacticsBoard.UI
             this.cmbFormation.SelectedIndexChanged += new EventHandler(OnFormationChanged);
             card.Controls.Add(this.cmbFormation);
 
-            this.btnToolDrag = CreateSidebarButton(card, "Drag Player", 12, 72, 152, 34);
+            this.btnToolDrag = CreateSidebarButton(card, "Drag Player", 12, 68, 152, 32);
             this.btnToolDrag.Click += new EventHandler(OnSelectToolDrag);
 
-            this.btnToolPass = CreateSidebarButton(card, "Draw Pass", 172, 72, 152, 34);
+            this.btnToolPass = CreateSidebarButton(card, "Draw Pass (Solid)", 172, 68, 152, 32);
             this.btnToolPass.Click += new EventHandler(OnSelectToolPass);
 
-            this.btnToolRun = CreateSidebarButton(card, "Draw Run", 12, 114, 152, 34);
+            this.btnToolRun = CreateSidebarButton(card, "Draw Run (Dashed)", 12, 108, 152, 32);
             this.btnToolRun.Click += new EventHandler(OnSelectToolRun);
 
-            this.btnToolZoom = CreateSidebarButton(card, "Set Zoom Window", 172, 114, 152, 34);
+            this.btnToolZoom = CreateSidebarButton(card, "Set Zoom Window", 172, 108, 152, 32);
             this.btnToolZoom.Click += new EventHandler(OnSelectToolZoom);
 
-            this.btnMirrorTactic = CreateSidebarButton(card, "Mirror Tactic", 12, 162, 152, 34);
+            this.btnMirrorTactic = CreateSidebarButton(card, "Mirror Tactic", 12, 152, 152, 32);
             this.btnMirrorTactic.Click += new EventHandler(OnMirrorTacticClick);
 
-            this.btnClearArrows = CreateSidebarButton(card, "Clear Arrows", 172, 162, 152, 34);
+            this.btnClearArrows = CreateSidebarButton(card, "Clear Arrows", 172, 152, 152, 32);
             this.btnClearArrows.Click += new EventHandler(OnClearArrowsClick);
 
+            this.chkVisionCones = new CheckBox();
+            this.chkVisionCones.Text = "Show Vision Cones (right-drag player to rotate)";
+            this.chkVisionCones.Checked = true;
+            this.chkVisionCones.ForeColor = Color.White;
+            this.chkVisionCones.Font = this.smallFont;
+            this.chkVisionCones.AutoSize = true;
+            this.chkVisionCones.Location = new Point(12, 194);
+            this.chkVisionCones.CheckedChanged += new EventHandler(OnVisionConesChanged);
+            card.Controls.Add(this.chkVisionCones);
+
             Label lblLegend = new Label();
-            lblLegend.SetBounds(12, 206, 312, 20);
+            lblLegend.SetBounds(12, 224, 312, 22);
             lblLegend.ForeColor = MutedText;
             lblLegend.Font = this.smallFont;
-            lblLegend.Text = "Home: Navy/Gold (1-11)  |  Away: Red/Amber (1-11)";
+            lblLegend.Text = "Pass: Gold Solid  |  Run: Cyan Dashed  |  Home: Navy / Away: Red";
             card.Controls.Add(lblLegend);
         }
 
         private void BuildPlaybackCard(Panel sidebar, int topY)
         {
-            Panel card = CreateCard(sidebar, topY, 168);
+            Panel card = CreateCard(sidebar, topY, 182);
             AddCardHeader(card, "PLAYBACK CONTROLS");
 
             this.lblKeyframeStatus = new Label();
-            this.lblKeyframeStatus.SetBounds(12, 36, 312, 20);
+            this.lblKeyframeStatus.SetBounds(12, 34, 312, 20);
             this.lblKeyframeStatus.ForeColor = MutedText;
             this.lblKeyframeStatus.Font = this.smallFont;
-            this.lblKeyframeStatus.Text = "Keyframes: 0  |  Idle (Playback enabled in Task 03)";
             card.Controls.Add(this.lblKeyframeStatus);
 
-            this.btnAddKeyframe = CreateSidebarButton(card, "+ Add Keyframe", 12, 64, 152, 32);
-            this.btnPlayPause = CreateSidebarButton(card, "Play / Pause", 172, 64, 152, 32);
-            this.btnResetPlayback = CreateSidebarButton(card, "Reset", 12, 106, 110, 32);
+            this.btnAddKeyframe = CreateSidebarButton(card, "+ Add Keyframe", 12, 60, 152, 32);
+            this.btnAddKeyframe.Click += new EventHandler(OnAddKeyframeClick);
+
+            this.btnPlayPause = CreateSidebarButton(card, "Play", 172, 60, 152, 32);
+            this.btnPlayPause.Click += new EventHandler(OnPlayPauseClick);
+
+            this.btnResetPlayback = CreateSidebarButton(card, "Reset", 12, 100, 152, 30);
+            this.btnResetPlayback.Click += new EventHandler(OnResetPlaybackClick);
+
+            this.btnClearKeyframes = CreateSidebarButton(card, "Clear Keyframes", 172, 100, 152, 30);
+            this.btnClearKeyframes.Click += new EventHandler(OnClearKeyframesClick);
 
             Label lblSpeed = new Label();
-            lblSpeed.Text = "Speed:";
+            lblSpeed.Text = "Playback Speed:";
             lblSpeed.ForeColor = MutedText;
             lblSpeed.Font = this.uiFont;
             lblSpeed.AutoSize = true;
-            lblSpeed.Location = new Point(142, 113);
+            lblSpeed.Location = new Point(12, 144);
             card.Controls.Add(lblSpeed);
 
             this.cmbSpeed = new ComboBox();
@@ -228,7 +263,8 @@ namespace TacticsBoard.UI
             this.cmbSpeed.BackColor = ButtonBg;
             this.cmbSpeed.ForeColor = Color.White;
             this.cmbSpeed.FlatStyle = FlatStyle.Flat;
-            this.cmbSpeed.SetBounds(196, 110, 128, 24);
+            this.cmbSpeed.SetBounds(128, 140, 196, 24);
+            this.cmbSpeed.SelectedIndexChanged += new EventHandler(OnSpeedChanged);
             card.Controls.Add(this.cmbSpeed);
         }
 
@@ -273,7 +309,7 @@ namespace TacticsBoard.UI
             Size initialSize = this.mainPitchCanvas.ClientSize;
             if (initialSize.Width < 100 || initialSize.Height < 100)
             {
-                initialSize = new Size(900, 714);
+                initialSize = new Size(900, 722);
             }
             this.pitchBounds = PitchRenderer.ComputePitchBounds(initialSize);
             FormationPresets.ApplyFormation(this.state, "4-3-3", this.pitchBounds);
@@ -295,6 +331,34 @@ namespace TacticsBoard.UI
             btn.FlatAppearance.BorderColor = active ? GoldAccent : Color.FromArgb(78, 78, 78);
         }
 
+        private void UpdatePlaybackStatusLabel()
+        {
+            string playState = this.animator.IsPlaying ? "Playing" : "Idle";
+            if (this.animator.KeyframeCount == 0)
+            {
+                this.lblKeyframeStatus.Text = "Keyframes: 0  |  Move tokens & click + Add Keyframe";
+            }
+            else
+            {
+                this.lblKeyframeStatus.Text = string.Format(
+                    "Keyframes: {0}  |  Step: {1:0.0}/{2}  |  {3}",
+                    this.animator.KeyframeCount,
+                    this.animator.CurrentTime + 1.0,
+                    this.animator.KeyframeCount,
+                    playState);
+            }
+            this.btnPlayPause.Text = this.animator.IsPlaying ? "Pause" : "Play";
+            SetButtonHighlight(this.btnPlayPause, this.animator.IsPlaying);
+        }
+
+        private void StopPlayback()
+        {
+            this.playbackTimer.Stop();
+            this.frameStopwatch.Stop();
+            this.animator.Pause();
+            UpdatePlaybackStatusLabel();
+        }
+
         // === SIDEBAR EVENTS ===
 
         private void OnFormationChanged(object sender, EventArgs e)
@@ -303,9 +367,13 @@ namespace TacticsBoard.UI
             {
                 return;
             }
+            StopPlayback();
             string formation = this.cmbFormation.SelectedItem.ToString();
             FormationPresets.ApplyFormation(this.state, formation, this.pitchBounds);
-            this.lblStatus.Text = string.Format("Formation applied: {0} (11v11 reset).", formation);
+            this.state.Arrows.Clear();
+            this.animator.ClearKeyframes();
+            UpdatePlaybackStatusLabel();
+            this.lblStatus.Text = string.Format("Formation applied: {0} (squads reset).", formation);
             this.mainPitchCanvas.Invalidate();
         }
 
@@ -313,21 +381,21 @@ namespace TacticsBoard.UI
         {
             this.state.ActiveTool = TacticalTool.DragPlayer;
             UpdateToolButtonStyles();
-            this.lblStatus.Text = "Mode: Drag Player | Drag any player token or the ball.";
+            this.lblStatus.Text = "Mode: Drag Player | Left-drag: move token | Right-drag player: rotate vision cone.";
         }
 
         private void OnSelectToolPass(object sender, EventArgs e)
         {
             this.state.ActiveTool = TacticalTool.DrawPass;
             UpdateToolButtonStyles();
-            this.lblStatus.Text = "Mode: Draw Pass | Pass arrow drawing will be enabled in Task 03.";
+            this.lblStatus.Text = "Mode: Draw Pass | Click and drag on the pitch to draw a solid gold pass arrow.";
         }
 
         private void OnSelectToolRun(object sender, EventArgs e)
         {
             this.state.ActiveTool = TacticalTool.DrawRun;
             UpdateToolButtonStyles();
-            this.lblStatus.Text = "Mode: Draw Run | Dashed run arrow drawing will be enabled in Task 03.";
+            this.lblStatus.Text = "Mode: Draw Run | Click and drag on the pitch to draw a dashed cyan run arrow.";
         }
 
         private void OnSelectToolZoom(object sender, EventArgs e)
@@ -337,17 +405,137 @@ namespace TacticsBoard.UI
             this.lblStatus.Text = "Mode: Set Zoom Window | Tactical zoom selection will be enabled in Task 04.";
         }
 
+        private void OnVisionConesChanged(object sender, EventArgs e)
+        {
+            this.state.ShowVisionCones = this.chkVisionCones.Checked;
+            this.mainPitchCanvas.Invalidate();
+        }
+
         private void OnMirrorTacticClick(object sender, EventArgs e)
         {
-            this.lblStatus.Text = "Mirror Tactic (3x3 Homogeneous Reflection) will be wired in Task 03.";
+            StopPlayback();
+            double pitchCenterX = this.pitchBounds.XMin + (this.pitchBounds.Width * 0.5);
+            this.state.MirrorHorizontally(pitchCenterX);
+            this.animator.MirrorAllKeyframes(pitchCenterX);
+            this.lblStatus.Text = string.Format(
+                "Tactic mirrored across pitch center axis x = {0:0.#} (3x3 Homogeneous Reflection).",
+                pitchCenterX);
+            this.mainPitchCanvas.Invalidate();
         }
 
         private void OnClearArrowsClick(object sender, EventArgs e)
         {
-            this.lblStatus.Text = "Clear Arrows will be wired in Task 03.";
+            this.state.Arrows.Clear();
+            this.state.HasPreviewArrow = false;
+            this.state.PreviewArrow = null;
+            this.lblStatus.Text = "All tactical pass/run arrows cleared.";
+            this.mainPitchCanvas.Invalidate();
         }
 
-        // === MAIN PITCH PAINT, RESIZE & DRAG-AND-DROP ===
+        // === PLAYBACK EVENTS ===
+
+        private void OnAddKeyframeClick(object sender, EventArgs e)
+        {
+            StopPlayback();
+            this.animator.AddKeyframe(this.state);
+            UpdatePlaybackStatusLabel();
+            this.lblStatus.Text = string.Format(
+                "Keyframe #{0} recorded. Move players/ball and add another keyframe, then click Play.",
+                this.animator.KeyframeCount);
+        }
+
+        private void OnPlayPauseClick(object sender, EventArgs e)
+        {
+            if (this.animator.IsPlaying)
+            {
+                StopPlayback();
+                this.lblStatus.Text = "Playback paused.";
+                return;
+            }
+
+            if (this.animator.KeyframeCount < 2)
+            {
+                this.lblStatus.Text = "Record at least 2 keyframes (+ Add Keyframe) before starting playback.";
+                return;
+            }
+
+            if (this.animator.Start())
+            {
+                this.frameStopwatch.Reset();
+                this.frameStopwatch.Start();
+                this.playbackTimer.Start();
+                UpdatePlaybackStatusLabel();
+                this.lblStatus.Text = "Playing tactical sequence...";
+            }
+        }
+
+        private void OnResetPlaybackClick(object sender, EventArgs e)
+        {
+            StopPlayback();
+            this.animator.ResetToFirst(this.state);
+            UpdatePlaybackStatusLabel();
+            this.lblStatus.Text = "Playback reset to Keyframe 1.";
+            this.mainPitchCanvas.Invalidate();
+        }
+
+        private void OnClearKeyframesClick(object sender, EventArgs e)
+        {
+            StopPlayback();
+            this.animator.ClearKeyframes();
+            UpdatePlaybackStatusLabel();
+            this.lblStatus.Text = "All keyframes cleared.";
+        }
+
+        private void OnSpeedChanged(object sender, EventArgs e)
+        {
+            if (this.cmbSpeed.SelectedItem == null)
+            {
+                return;
+            }
+            string selected = this.cmbSpeed.SelectedItem.ToString();
+            if (selected == "0.5x")
+            {
+                this.animator.SpeedMultiplier = 0.5;
+            }
+            else if (selected == "1.5x")
+            {
+                this.animator.SpeedMultiplier = 1.5;
+            }
+            else if (selected == "2.0x")
+            {
+                this.animator.SpeedMultiplier = 2.0;
+            }
+            else
+            {
+                this.animator.SpeedMultiplier = 1.0;
+            }
+        }
+
+        private void OnPlaybackTick(object sender, EventArgs e)
+        {
+            double dt = this.frameStopwatch.Elapsed.TotalSeconds;
+            this.frameStopwatch.Reset();
+            this.frameStopwatch.Start();
+
+            // Clamp delta time to avoid huge jump if window was momentarily dragged/frozen
+            if (dt > 0.1)
+            {
+                dt = 0.1;
+            }
+
+            bool stillPlaying = this.animator.Step(dt, this.state);
+            if (!stillPlaying)
+            {
+                this.playbackTimer.Stop();
+                this.frameStopwatch.Stop();
+                this.lblStatus.Text = "Playback finished.";
+            }
+
+            UpdatePlaybackStatusLabel();
+            this.mainPitchCanvas.Invalidate();
+        }
+
+        // === MAIN PITCH PAINT, RESIZE & INTERACTION ===
 
         private void OnMainPitchResize(object sender, EventArgs e)
         {
@@ -360,7 +548,7 @@ namespace TacticsBoard.UI
             RectBounds newBounds = PitchRenderer.ComputePitchBounds(sz);
             if (this.hasInitializedPitch && this.pitchBounds.Width > 0 && this.pitchBounds.Height > 0)
             {
-                // Remap existing token positions proportionally via Core.ViewportMapper
+                // Remap players, ball, arrows, and recorded keyframes proportionally via Core.ViewportMapper
                 for (int i = 0; i < this.state.Players.Count; i++)
                 {
                     this.state.Players[i].Position = ViewportMapper.MapPoint(
@@ -372,6 +560,14 @@ namespace TacticsBoard.UI
                     this.state.Ball.Position,
                     this.pitchBounds,
                     newBounds);
+                for (int i = 0; i < this.state.Arrows.Count; i++)
+                {
+                    this.state.Arrows[i].Segment = ViewportMapper.MapSegment(
+                        this.state.Arrows[i].Segment,
+                        this.pitchBounds,
+                        newBounds);
+                }
+                this.animator.RemapAllKeyframes(this.pitchBounds, newBounds);
             }
 
             this.pitchBounds = newBounds;
@@ -398,41 +594,85 @@ namespace TacticsBoard.UI
 
         private void OnMainPitchMouseDown(object sender, MouseEventArgs e)
         {
-            if (e.Button != MouseButtons.Left || this.state.ActiveTool != TacticalTool.DragPlayer)
-            {
-                return;
-            }
-
             Point2D clickPt = new Point2D(e.X, e.Y);
-            this.state.SelectedPlayerIndex = -1;
-            this.state.IsBallSelected = false;
-            this.isDraggingToken = false;
 
-            // Prioritize picking the ball first if overlapping a player
-            if (this.state.HitTestBall(clickPt))
+            // Pause playback on manual canvas interaction
+            if (this.animator.IsPlaying)
             {
-                this.state.IsBallSelected = true;
-                this.isDraggingToken = true;
-                this.dragOffsetX = this.state.Ball.Position.X - clickPt.X;
-                this.dragOffsetY = this.state.Ball.Position.Y - clickPt.Y;
-                this.mainPitchCanvas.Invalidate();
+                StopPlayback();
+            }
+
+            // Right-click on any player rotates their vision cone / facing angle
+            if (e.Button == MouseButtons.Right && this.state.ActiveTool == TacticalTool.DragPlayer)
+            {
+                int hitRight = this.state.HitTestPlayer(clickPt);
+                if (hitRight >= 0)
+                {
+                    this.state.SelectedPlayerIndex = hitRight;
+                    this.state.IsBallSelected = false;
+                    this.isRotatingPlayer = true;
+                    this.mainPitchCanvas.Invalidate();
+                }
                 return;
             }
 
-            int hitIndex = this.state.HitTestPlayer(clickPt);
-            if (hitIndex >= 0)
+            if (e.Button != MouseButtons.Left)
             {
-                this.state.SelectedPlayerIndex = hitIndex;
-                this.isDraggingToken = true;
-                this.dragOffsetX = this.state.Players[hitIndex].Position.X - clickPt.X;
-                this.dragOffsetY = this.state.Players[hitIndex].Position.Y - clickPt.Y;
-                this.mainPitchCanvas.Invalidate();
+                return;
+            }
+
+            if (this.state.ActiveTool == TacticalTool.DragPlayer)
+            {
+                this.state.SelectedPlayerIndex = -1;
+                this.state.IsBallSelected = false;
+                this.isDraggingToken = false;
+
+                if (this.state.HitTestBall(clickPt))
+                {
+                    this.state.IsBallSelected = true;
+                    this.isDraggingToken = true;
+                    this.dragOffsetX = this.state.Ball.Position.X - clickPt.X;
+                    this.dragOffsetY = this.state.Ball.Position.Y - clickPt.Y;
+                    this.mainPitchCanvas.Invalidate();
+                    return;
+                }
+
+                int hitIndex = this.state.HitTestPlayer(clickPt);
+                if (hitIndex >= 0)
+                {
+                    this.state.SelectedPlayerIndex = hitIndex;
+                    this.isDraggingToken = true;
+                    this.dragOffsetX = this.state.Players[hitIndex].Position.X - clickPt.X;
+                    this.dragOffsetY = this.state.Players[hitIndex].Position.Y - clickPt.Y;
+                    this.mainPitchCanvas.Invalidate();
+                }
+            }
+            else if (this.state.ActiveTool == TacticalTool.DrawPass || this.state.ActiveTool == TacticalTool.DrawRun)
+            {
+                double sx = Clamp(e.X, this.pitchBounds.XMin, this.pitchBounds.XMax);
+                double sy = Clamp(e.Y, this.pitchBounds.YMin, this.pitchBounds.YMax);
+                this.arrowDragStart = new Point2D(sx, sy);
+                this.isDrawingArrow = true;
+                bool isPass = (this.state.ActiveTool == TacticalTool.DrawPass);
+                this.state.PreviewArrow = new TacticalArrow(new Segment2D(this.arrowDragStart, this.arrowDragStart), isPass);
+                this.state.HasPreviewArrow = true;
             }
         }
 
         private void OnMainPitchMouseMove(object sender, MouseEventArgs e)
         {
-            if (this.isDraggingToken)
+            if (this.isRotatingPlayer && this.state.SelectedPlayerIndex >= 0 && this.state.SelectedPlayerIndex < this.state.Players.Count)
+            {
+                PlayerToken p = this.state.Players[this.state.SelectedPlayerIndex];
+                double dx = e.X - p.Position.X;
+                double dy = e.Y - p.Position.Y;
+                if (((dx * dx) + (dy * dy)) > 4.0)
+                {
+                    p.FacingAngleDeg = TacticsState.NormalizeAngleDeg(Math.Atan2(dy, dx) * 180.0 / Math.PI);
+                    this.mainPitchCanvas.Invalidate();
+                }
+            }
+            else if (this.isDraggingToken)
             {
                 double nx = Clamp(e.X + this.dragOffsetX, this.pitchBounds.XMin, this.pitchBounds.XMax);
                 double ny = Clamp(e.Y + this.dragOffsetY, this.pitchBounds.YMin, this.pitchBounds.YMax);
@@ -448,20 +688,52 @@ namespace TacticsBoard.UI
 
                 this.mainPitchCanvas.Invalidate();
             }
+            else if (this.isDrawingArrow && this.state.PreviewArrow != null)
+            {
+                double ex = Clamp(e.X, this.pitchBounds.XMin, this.pitchBounds.XMax);
+                double ey = Clamp(e.Y, this.pitchBounds.YMin, this.pitchBounds.YMax);
+                this.state.PreviewArrow.Segment = new Segment2D(this.arrowDragStart, new Point2D(ex, ey));
+                this.mainPitchCanvas.Invalidate();
+            }
 
             this.lblStatus.Text = string.Format(
-                "Mode: {0}  |  Cursor: ({1}, {2})  |  Formation: {3}",
+                "Mode: {0}  |  Cursor: ({1}, {2})  |  Arrows: {3}  |  Keyframes: {4}",
                 this.state.ActiveTool.ToString(),
                 e.X,
                 e.Y,
-                this.state.ActiveFormation);
+                this.state.Arrows.Count,
+                this.animator.KeyframeCount);
         }
 
         private void OnMainPitchMouseUp(object sender, MouseEventArgs e)
         {
+            if (e.Button == MouseButtons.Right && this.isRotatingPlayer)
+            {
+                this.isRotatingPlayer = false;
+                return;
+            }
+
             if (e.Button == MouseButtons.Left && this.isDraggingToken)
             {
                 this.isDraggingToken = false;
+            }
+            else if (e.Button == MouseButtons.Left && this.isDrawingArrow)
+            {
+                this.isDrawingArrow = false;
+                if (this.state.PreviewArrow != null)
+                {
+                    Segment2D seg = this.state.PreviewArrow.Segment;
+                    double dx = seg.End.X - seg.Start.X;
+                    double dy = seg.End.Y - seg.Start.Y;
+                    // Ignore tiny accidental drags < 8 px
+                    if (((dx * dx) + (dy * dy)) >= 64.0)
+                    {
+                        this.state.Arrows.Add(this.state.PreviewArrow.Clone());
+                    }
+                }
+                this.state.HasPreviewArrow = false;
+                this.state.PreviewArrow = null;
+                this.mainPitchCanvas.Invalidate();
             }
         }
 
@@ -482,6 +754,12 @@ namespace TacticsBoard.UI
         {
             if (disposing)
             {
+                if (this.playbackTimer != null)
+                {
+                    this.playbackTimer.Stop();
+                    this.playbackTimer.Dispose();
+                    this.playbackTimer = null;
+                }
                 if (this.pitchRenderer != null)
                 {
                     this.pitchRenderer.Dispose();
