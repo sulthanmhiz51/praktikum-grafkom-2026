@@ -23,7 +23,7 @@ echo Building Praktikum1.exe with .NET Framework 4.5 csc.exe (C# 5.0)...
     /r:System.Core.dll ^
     /r:System.Drawing.dll ^
     /r:System.Windows.Forms.dll ^
-    DoubleBufferedPanel.cs GdiRenderer.cs MainForm.cs Program.cs
+    GdiRenderer.cs MainForm.cs Program.cs
 
 if errorlevel 1 (
     echo [FAILED] Build Praktikum1 gagal.

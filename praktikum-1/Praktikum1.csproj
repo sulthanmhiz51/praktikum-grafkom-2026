@@ -30,7 +30,6 @@
     <Reference Include="System.Windows.Forms" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="DoubleBufferedPanel.cs" />
     <Compile Include="GdiRenderer.cs" />
     <Compile Include="MainForm.cs" />
     <Compile Include="Program.cs" />
