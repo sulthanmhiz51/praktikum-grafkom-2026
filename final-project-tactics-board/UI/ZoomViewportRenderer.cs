@@ -178,22 +178,28 @@ namespace TacticsBoard.UI
                 this.buffer.FillCircle(bx, by, Math.Max(2, scaledBallR / 3), PitchRenderer.ArgbBallOutline);
             }
 
-            // 8. Crisp amber viewport frame via BresenhamLine
+            // 8. Mask outer 3px margin so magnified edge tokens stay strictly inside viewport border
+            int vx0 = (int)Math.Round(vpBounds.XMin);
+            int vy0 = (int)Math.Round(vpBounds.YMin);
+            int vx1 = (int)Math.Round(vpBounds.XMax);
+            int vy1 = (int)Math.Round(vpBounds.YMax);
+            this.buffer.FillRect(0, 0, canvasSize.Width, vy0, PitchRenderer.ArgbSurround);
+            this.buffer.FillRect(0, vy1 + 1, canvasSize.Width, canvasSize.Height - (vy1 + 1), PitchRenderer.ArgbSurround);
+            this.buffer.FillRect(0, 0, vx0, canvasSize.Height, PitchRenderer.ArgbSurround);
+            this.buffer.FillRect(vx1 + 1, 0, canvasSize.Width - (vx1 + 1), canvasSize.Height, PitchRenderer.ArgbSurround);
+
+            // 9. Crisp amber viewport frame via BresenhamLine
             DrawViewportBorder(vpBounds, PitchRenderer.ArgbZoomBox);
 
-            // 9. Blit buffer & draw centered jersey numbers inside viewport clip region
+            // 10. Blit buffer & draw centered jersey numbers inside viewport clip region (zero Region leaks)
             this.buffer.CommitToBitmap();
             targetGraphics.DrawImageUnscaled(this.buffer.Bitmap, 0, 0);
 
-            Rectangle clipRect = new Rectangle(
-                (int)Math.Round(vpBounds.XMin),
-                (int)Math.Round(vpBounds.YMin),
-                (int)Math.Round(vpBounds.Width),
-                (int)Math.Round(vpBounds.Height));
-            Region previousClip = targetGraphics.Clip;
-            targetGraphics.SetClip(clipRect);
+            Rectangle clipRect = new Rectangle(vx0, vy0, Math.Max(1, vx1 - vx0), Math.Max(1, vy1 - vy0));
+            System.Drawing.Drawing2D.GraphicsState savedState = targetGraphics.Save();
             try
             {
+                targetGraphics.SetClip(clipRect);
                 for (int i = 0; i < visiblePlayers.Count; i++)
                 {
                     Point2D c = visiblePlayerCenters[i];
@@ -212,11 +218,7 @@ namespace TacticsBoard.UI
             }
             finally
             {
-                targetGraphics.Clip = previousClip;
-                if (previousClip != null)
-                {
-                    previousClip.Dispose();
-                }
+                targetGraphics.Restore(savedState);
             }
         }
 
