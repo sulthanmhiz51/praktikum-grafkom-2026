@@ -89,6 +89,11 @@ namespace TacticsBoard.UI
         public TacticalArrow PreviewArrow;
         public bool ShowVisionCones;
 
+        public bool HasZoomWindow;
+        public RectBounds ZoomWindow;
+        public bool HasPreviewZoomWindow;
+        public RectBounds PreviewZoomWindow;
+
         public TacticalTool ActiveTool;
         public string ActiveFormation;
         public int SelectedPlayerIndex;
@@ -102,10 +107,23 @@ namespace TacticsBoard.UI
             this.HasPreviewArrow = false;
             this.PreviewArrow = null;
             this.ShowVisionCones = true;
+            this.HasZoomWindow = false;
+            this.HasPreviewZoomWindow = false;
             this.ActiveTool = TacticalTool.DragPlayer;
             this.ActiveFormation = "4-3-3";
             this.SelectedPlayerIndex = -1;
             this.IsBallSelected = false;
+        }
+
+        public void ResetDefaultZoomWindow(RectBounds pitch)
+        {
+            double cx = pitch.XMin + (pitch.Width * 0.5);
+            double cy = pitch.YMin + (pitch.Height * 0.5);
+            double halfW = pitch.Width * 0.22;
+            double halfH = pitch.Height * 0.28;
+            this.ZoomWindow = new RectBounds(cx - halfW, cy - halfH, cx + halfW, cy + halfH);
+            this.HasZoomWindow = true;
+            this.HasPreviewZoomWindow = false;
         }
 
         public bool HitTestBall(Point2D pitchPt)

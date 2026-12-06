@@ -23,6 +23,7 @@ namespace TacticsBoard.UI
 
         private TacticsState state;
         private PitchRenderer pitchRenderer;
+        private ZoomViewportRenderer zoomRenderer;
         private PlayAnimator animator;
         private RectBounds pitchBounds;
         private bool hasInitializedPitch;
@@ -40,9 +41,10 @@ namespace TacticsBoard.UI
         private CanvasPanel mainPitchCanvas;
         private Label lblStatus;
 
-        // Right sidebar — Top (Zoom Viewport container)
+        // Right sidebar — Top (Tactical Zoom Viewport)
         private CanvasPanel zoomViewportCanvas;
         private Label lblZoomInfo;
+        private Button btnResetZoom;
 
         // Right sidebar — Middle (Formations & Tools)
         private ComboBox cmbFormation;
@@ -66,14 +68,17 @@ namespace TacticsBoard.UI
         private bool isDraggingToken;
         private bool isRotatingPlayer;
         private bool isDrawingArrow;
+        private bool isDraggingZoom;
         private double dragOffsetX;
         private double dragOffsetY;
         private Point2D arrowDragStart;
+        private Point2D zoomDragStart;
 
         public MainForm()
         {
             this.state = new TacticsState();
             this.pitchRenderer = new PitchRenderer();
+            this.zoomRenderer = new ZoomViewportRenderer();
             this.animator = new PlayAnimator();
             this.frameStopwatch = new Stopwatch();
             this.playbackTimer = new Timer();
@@ -149,18 +154,22 @@ namespace TacticsBoard.UI
             AddCardHeader(card, "TACTICAL ZOOM VIEWPORT");
 
             this.zoomViewportCanvas = new CanvasPanel();
-            this.zoomViewportCanvas.SetBounds(12, 34, 312, 190);
+            this.zoomViewportCanvas.SetBounds(12, 34, 312, 188);
             this.zoomViewportCanvas.BackColor = TurfBg;
             this.zoomViewportCanvas.BorderStyle = BorderStyle.FixedSingle;
             this.zoomViewportCanvas.Paint += new PaintEventHandler(OnZoomViewportPaint);
             card.Controls.Add(this.zoomViewportCanvas);
 
             this.lblZoomInfo = new Label();
-            this.lblZoomInfo.SetBounds(12, 230, 312, 20);
+            this.lblZoomInfo.SetBounds(12, 229, 224, 22);
             this.lblZoomInfo.ForeColor = MutedText;
             this.lblZoomInfo.Font = this.smallFont;
-            this.lblZoomInfo.Text = "Zoom Window: Ready for Task 04 (Cohen-Sutherland)";
+            this.lblZoomInfo.TextAlign = ContentAlignment.MiddleLeft;
             card.Controls.Add(this.lblZoomInfo);
+
+            this.btnResetZoom = CreateSidebarButton(card, "Reset Zoom", 240, 226, 84, 26);
+            this.btnResetZoom.Font = this.smallFont;
+            this.btnResetZoom.Click += new EventHandler(OnResetZoomClick);
         }
 
         private void BuildToolsCard(Panel sidebar, int topY)
@@ -313,7 +322,33 @@ namespace TacticsBoard.UI
             }
             this.pitchBounds = PitchRenderer.ComputePitchBounds(initialSize);
             FormationPresets.ApplyFormation(this.state, "4-3-3", this.pitchBounds);
+            this.state.ResetDefaultZoomWindow(this.pitchBounds);
             this.hasInitializedPitch = true;
+            UpdateZoomInfoLabel();
+        }
+
+        private void InvalidateAllCanvases()
+        {
+            this.mainPitchCanvas.Invalidate();
+            this.zoomViewportCanvas.Invalidate();
+        }
+
+        private void UpdateZoomInfoLabel()
+        {
+            if (this.state.HasZoomWindow)
+            {
+                RectBounds z = this.state.ZoomWindow;
+                this.lblZoomInfo.Text = string.Format(
+                    "Zoom: ({0:0},{1:0}) -> ({2:0},{3:0})",
+                    z.XMin,
+                    z.YMin,
+                    z.XMax,
+                    z.YMax);
+            }
+            else
+            {
+                this.lblZoomInfo.Text = "Zoom: None";
+            }
         }
 
         private void UpdateToolButtonStyles()
@@ -361,6 +396,14 @@ namespace TacticsBoard.UI
 
         // === SIDEBAR EVENTS ===
 
+        private void OnResetZoomClick(object sender, EventArgs e)
+        {
+            this.state.ResetDefaultZoomWindow(this.pitchBounds);
+            UpdateZoomInfoLabel();
+            this.lblStatus.Text = "Tactical Zoom Window reset to midfield center.";
+            InvalidateAllCanvases();
+        }
+
         private void OnFormationChanged(object sender, EventArgs e)
         {
             if (!this.hasInitializedPitch || this.cmbFormation.SelectedItem == null)
@@ -374,7 +417,7 @@ namespace TacticsBoard.UI
             this.animator.ClearKeyframes();
             UpdatePlaybackStatusLabel();
             this.lblStatus.Text = string.Format("Formation applied: {0} (squads reset).", formation);
-            this.mainPitchCanvas.Invalidate();
+            InvalidateAllCanvases();
         }
 
         private void OnSelectToolDrag(object sender, EventArgs e)
@@ -402,13 +445,13 @@ namespace TacticsBoard.UI
         {
             this.state.ActiveTool = TacticalTool.SetZoomWindow;
             UpdateToolButtonStyles();
-            this.lblStatus.Text = "Mode: Set Zoom Window | Tactical zoom selection will be enabled in Task 04.";
+            this.lblStatus.Text = "Mode: Set Zoom Window | Click and drag a rectangle on the pitch to magnify in the sidebar viewport.";
         }
 
         private void OnVisionConesChanged(object sender, EventArgs e)
         {
             this.state.ShowVisionCones = this.chkVisionCones.Checked;
-            this.mainPitchCanvas.Invalidate();
+            InvalidateAllCanvases();
         }
 
         private void OnMirrorTacticClick(object sender, EventArgs e)
@@ -420,7 +463,7 @@ namespace TacticsBoard.UI
             this.lblStatus.Text = string.Format(
                 "Tactic mirrored across pitch center axis x = {0:0.#} (3x3 Homogeneous Reflection).",
                 pitchCenterX);
-            this.mainPitchCanvas.Invalidate();
+            InvalidateAllCanvases();
         }
 
         private void OnClearArrowsClick(object sender, EventArgs e)
@@ -429,7 +472,7 @@ namespace TacticsBoard.UI
             this.state.HasPreviewArrow = false;
             this.state.PreviewArrow = null;
             this.lblStatus.Text = "All tactical pass/run arrows cleared.";
-            this.mainPitchCanvas.Invalidate();
+            InvalidateAllCanvases();
         }
 
         // === PLAYBACK EVENTS ===
@@ -465,7 +508,7 @@ namespace TacticsBoard.UI
                 this.frameStopwatch.Start();
                 this.playbackTimer.Start();
                 UpdatePlaybackStatusLabel();
-                this.lblStatus.Text = "Playing tactical sequence...";
+                this.lblStatus.Text = "Playing tactical sequence (Main Pitch + Zoom Viewport live)...";
             }
         }
 
@@ -475,7 +518,7 @@ namespace TacticsBoard.UI
             this.animator.ResetToFirst(this.state);
             UpdatePlaybackStatusLabel();
             this.lblStatus.Text = "Playback reset to Keyframe 1.";
-            this.mainPitchCanvas.Invalidate();
+            InvalidateAllCanvases();
         }
 
         private void OnClearKeyframesClick(object sender, EventArgs e)
@@ -517,7 +560,6 @@ namespace TacticsBoard.UI
             this.frameStopwatch.Reset();
             this.frameStopwatch.Start();
 
-            // Clamp delta time to avoid huge jump if window was momentarily dragged/frozen
             if (dt > 0.1)
             {
                 dt = 0.1;
@@ -532,10 +574,10 @@ namespace TacticsBoard.UI
             }
 
             UpdatePlaybackStatusLabel();
-            this.mainPitchCanvas.Invalidate();
+            InvalidateAllCanvases();
         }
 
-        // === MAIN PITCH PAINT, RESIZE & INTERACTION ===
+        // === MAIN PITCH & ZOOM VIEWPORT PAINT, RESIZE & INTERACTION ===
 
         private void OnMainPitchResize(object sender, EventArgs e)
         {
@@ -548,7 +590,6 @@ namespace TacticsBoard.UI
             RectBounds newBounds = PitchRenderer.ComputePitchBounds(sz);
             if (this.hasInitializedPitch && this.pitchBounds.Width > 0 && this.pitchBounds.Height > 0)
             {
-                // Remap players, ball, arrows, and recorded keyframes proportionally via Core.ViewportMapper
                 for (int i = 0; i < this.state.Players.Count; i++)
                 {
                     this.state.Players[i].Position = ViewportMapper.MapPoint(
@@ -567,11 +608,24 @@ namespace TacticsBoard.UI
                         this.pitchBounds,
                         newBounds);
                 }
+                if (this.state.HasZoomWindow)
+                {
+                    Point2D zMin = ViewportMapper.MapPoint(
+                        new Point2D(this.state.ZoomWindow.XMin, this.state.ZoomWindow.YMin),
+                        this.pitchBounds,
+                        newBounds);
+                    Point2D zMax = ViewportMapper.MapPoint(
+                        new Point2D(this.state.ZoomWindow.XMax, this.state.ZoomWindow.YMax),
+                        this.pitchBounds,
+                        newBounds);
+                    this.state.ZoomWindow = new RectBounds(zMin.X, zMin.Y, zMax.X, zMax.Y);
+                    UpdateZoomInfoLabel();
+                }
                 this.animator.RemapAllKeyframes(this.pitchBounds, newBounds);
             }
 
             this.pitchBounds = newBounds;
-            this.mainPitchCanvas.Invalidate();
+            InvalidateAllCanvases();
         }
 
         private void OnMainPitchPaint(object sender, PaintEventArgs e)
@@ -581,22 +635,13 @@ namespace TacticsBoard.UI
 
         private void OnZoomViewportPaint(object sender, PaintEventArgs e)
         {
-            e.Graphics.Clear(TurfBg);
-            using (SolidBrush brush = new SolidBrush(MutedText))
-            using (StringFormat fmt = new StringFormat())
-            {
-                fmt.Alignment = StringAlignment.Center;
-                fmt.LineAlignment = StringAlignment.Center;
-                RectangleF rect = new RectangleF(0, 0, this.zoomViewportCanvas.ClientSize.Width, this.zoomViewportCanvas.ClientSize.Height);
-                e.Graphics.DrawString("Tactical Zoom Viewport\n(Task 04: Cohen-Sutherland + ViewportMapper)", this.smallFont, brush, rect, fmt);
-            }
+            this.zoomRenderer.Render(e.Graphics, this.zoomViewportCanvas.ClientSize, this.pitchBounds, this.state);
         }
 
         private void OnMainPitchMouseDown(object sender, MouseEventArgs e)
         {
             Point2D clickPt = new Point2D(e.X, e.Y);
 
-            // Pause playback on manual canvas interaction
             if (this.animator.IsPlaying)
             {
                 StopPlayback();
@@ -611,7 +656,7 @@ namespace TacticsBoard.UI
                     this.state.SelectedPlayerIndex = hitRight;
                     this.state.IsBallSelected = false;
                     this.isRotatingPlayer = true;
-                    this.mainPitchCanvas.Invalidate();
+                    InvalidateAllCanvases();
                 }
                 return;
             }
@@ -633,7 +678,7 @@ namespace TacticsBoard.UI
                     this.isDraggingToken = true;
                     this.dragOffsetX = this.state.Ball.Position.X - clickPt.X;
                     this.dragOffsetY = this.state.Ball.Position.Y - clickPt.Y;
-                    this.mainPitchCanvas.Invalidate();
+                    InvalidateAllCanvases();
                     return;
                 }
 
@@ -644,7 +689,7 @@ namespace TacticsBoard.UI
                     this.isDraggingToken = true;
                     this.dragOffsetX = this.state.Players[hitIndex].Position.X - clickPt.X;
                     this.dragOffsetY = this.state.Players[hitIndex].Position.Y - clickPt.Y;
-                    this.mainPitchCanvas.Invalidate();
+                    InvalidateAllCanvases();
                 }
             }
             else if (this.state.ActiveTool == TacticalTool.DrawPass || this.state.ActiveTool == TacticalTool.DrawRun)
@@ -656,6 +701,15 @@ namespace TacticsBoard.UI
                 bool isPass = (this.state.ActiveTool == TacticalTool.DrawPass);
                 this.state.PreviewArrow = new TacticalArrow(new Segment2D(this.arrowDragStart, this.arrowDragStart), isPass);
                 this.state.HasPreviewArrow = true;
+            }
+            else if (this.state.ActiveTool == TacticalTool.SetZoomWindow)
+            {
+                double zx = Clamp(e.X, 0.0, this.mainPitchCanvas.ClientSize.Width - 1.0);
+                double zy = Clamp(e.Y, 0.0, this.mainPitchCanvas.ClientSize.Height - 1.0);
+                this.zoomDragStart = new Point2D(zx, zy);
+                this.isDraggingZoom = true;
+                this.state.PreviewZoomWindow = new RectBounds(zx, zy, zx, zy);
+                this.state.HasPreviewZoomWindow = true;
             }
         }
 
@@ -669,7 +723,7 @@ namespace TacticsBoard.UI
                 if (((dx * dx) + (dy * dy)) > 4.0)
                 {
                     p.FacingAngleDeg = TacticsState.NormalizeAngleDeg(Math.Atan2(dy, dx) * 180.0 / Math.PI);
-                    this.mainPitchCanvas.Invalidate();
+                    InvalidateAllCanvases();
                 }
             }
             else if (this.isDraggingToken)
@@ -686,13 +740,20 @@ namespace TacticsBoard.UI
                     this.state.Players[this.state.SelectedPlayerIndex].Position = new Point2D(nx, ny);
                 }
 
-                this.mainPitchCanvas.Invalidate();
+                InvalidateAllCanvases();
             }
             else if (this.isDrawingArrow && this.state.PreviewArrow != null)
             {
                 double ex = Clamp(e.X, this.pitchBounds.XMin, this.pitchBounds.XMax);
                 double ey = Clamp(e.Y, this.pitchBounds.YMin, this.pitchBounds.YMax);
                 this.state.PreviewArrow.Segment = new Segment2D(this.arrowDragStart, new Point2D(ex, ey));
+                InvalidateAllCanvases();
+            }
+            else if (this.isDraggingZoom)
+            {
+                double ex = Clamp(e.X, 0.0, this.mainPitchCanvas.ClientSize.Width - 1.0);
+                double ey = Clamp(e.Y, 0.0, this.mainPitchCanvas.ClientSize.Height - 1.0);
+                this.state.PreviewZoomWindow = new RectBounds(this.zoomDragStart.X, this.zoomDragStart.Y, ex, ey);
                 this.mainPitchCanvas.Invalidate();
             }
 
@@ -725,7 +786,6 @@ namespace TacticsBoard.UI
                     Segment2D seg = this.state.PreviewArrow.Segment;
                     double dx = seg.End.X - seg.Start.X;
                     double dy = seg.End.Y - seg.Start.Y;
-                    // Ignore tiny accidental drags < 8 px
                     if (((dx * dx) + (dy * dy)) >= 64.0)
                     {
                         this.state.Arrows.Add(this.state.PreviewArrow.Clone());
@@ -733,7 +793,32 @@ namespace TacticsBoard.UI
                 }
                 this.state.HasPreviewArrow = false;
                 this.state.PreviewArrow = null;
-                this.mainPitchCanvas.Invalidate();
+                InvalidateAllCanvases();
+            }
+            else if (e.Button == MouseButtons.Left && this.isDraggingZoom)
+            {
+                this.isDraggingZoom = false;
+                RectBounds candidate = this.state.PreviewZoomWindow;
+                this.state.HasPreviewZoomWindow = false;
+
+                if (candidate.Width >= 24.0 && candidate.Height >= 24.0)
+                {
+                    this.state.ZoomWindow = candidate;
+                    this.state.HasZoomWindow = true;
+                    UpdateZoomInfoLabel();
+                    this.lblStatus.Text = string.Format(
+                        "Zoom Window updated: ({0:0},{1:0}) -> ({2:0},{3:0})",
+                        candidate.XMin,
+                        candidate.YMin,
+                        candidate.XMax,
+                        candidate.YMax);
+                }
+                else
+                {
+                    this.lblStatus.Text = "Zoom Window must be at least 24x24 pixels.";
+                }
+
+                InvalidateAllCanvases();
             }
         }
 
@@ -764,6 +849,11 @@ namespace TacticsBoard.UI
                 {
                     this.pitchRenderer.Dispose();
                     this.pitchRenderer = null;
+                }
+                if (this.zoomRenderer != null)
+                {
+                    this.zoomRenderer.Dispose();
+                    this.zoomRenderer = null;
                 }
                 if (this.headerFont != null)
                 {

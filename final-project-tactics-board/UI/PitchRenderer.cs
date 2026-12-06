@@ -49,6 +49,7 @@ namespace TacticsBoard.UI
         public static readonly int ArgbRunArrow = Color.FromArgb(255, 93, 173, 226).ToArgb();     // #5DADE2
         public static readonly int ArgbVisionCone = Color.FromArgb(255, 182, 158, 72).ToArgb();
         public static readonly int ArgbVisionConeSelected = Color.FromArgb(255, 244, 208, 63).ToArgb();
+        public static readonly int ArgbZoomBox = Color.FromArgb(255, 228, 159, 70).ToArgb();      // #E49F46
 
         public const int PlayerDrawRadius = 13;
         public const int BallDrawRadius = 7;
@@ -369,11 +370,21 @@ namespace TacticsBoard.UI
             this.buffer.DrawCircle(bx, by, BallDrawRadius, state.IsBallSelected ? ArgbSelectedRing : ArgbBallOutline, 2);
             this.buffer.FillCircle(bx, by, 2, ArgbBallOutline);
 
-            // 8. Blit pixel buffer to screen in one pass
+            // 8. Active & preview Tactical Zoom Window boxes (#E49F46 via BresenhamLine)
+            if (state.HasZoomWindow && state.ZoomWindow.Width >= 2.0 && state.ZoomWindow.Height >= 2.0)
+            {
+                DrawZoomRect(state.ZoomWindow, ArgbZoomBox, false);
+            }
+            if (state.HasPreviewZoomWindow && state.PreviewZoomWindow.Width >= 2.0 && state.PreviewZoomWindow.Height >= 2.0)
+            {
+                DrawZoomRect(state.PreviewZoomWindow, ArgbZoomBox, true);
+            }
+
+            // 9. Blit pixel buffer to screen in one pass
             this.buffer.CommitToBitmap();
             targetGraphics.DrawImageUnscaled(this.buffer.Bitmap, 0, 0);
 
-            // 7. Draw jersey numbers cleanly centered on each player token
+            // 10. Draw jersey numbers cleanly centered on each player token
             for (int i = 0; i < state.Players.Count; i++)
             {
                 PlayerToken p = state.Players[i];
@@ -383,6 +394,63 @@ namespace TacticsBoard.UI
                     PlayerDrawRadius * 2f,
                     PlayerDrawRadius * 2f);
                 targetGraphics.DrawString(p.Number.ToString(), this.jerseyFont, this.whiteBrush, textRect, this.centerFormat);
+            }
+        }
+
+        /// <summary>
+        /// Subdivides a circular or arc PitchArcSpec into short Segment2D chords so the Zoom Viewport
+        /// can clip curved pitch markings accurately via Core.CohenSutherlandClipper + Core.ViewportMapper.
+        /// </summary>
+        public static List<Segment2D> SubdivideArcToChords(PitchArcSpec arc, int segmentsPerFullCircle)
+        {
+            List<Segment2D> chords = new List<Segment2D>();
+            if (arc.Radius <= 0.0 || Math.Abs(arc.SweepAngleDeg) < 1e-6)
+            {
+                return chords;
+            }
+
+            int steps = Math.Max(6, (int)Math.Ceiling(segmentsPerFullCircle * (Math.Abs(arc.SweepAngleDeg) / 360.0)));
+            double startRad = arc.StartAngleDeg * Math.PI / 180.0;
+            double sweepRad = arc.SweepAngleDeg * Math.PI / 180.0;
+
+            Point2D prev = new Point2D(
+                arc.Center.X + (arc.Radius * Math.Cos(startRad)),
+                arc.Center.Y + (arc.Radius * Math.Sin(startRad)));
+
+            for (int i = 1; i <= steps; i++)
+            {
+                double t = (double)i / (double)steps;
+                double ang = startRad + (sweepRad * t);
+                Point2D curr = new Point2D(
+                    arc.Center.X + (arc.Radius * Math.Cos(ang)),
+                    arc.Center.Y + (arc.Radius * Math.Sin(ang)));
+                chords.Add(new Segment2D(prev, curr));
+                prev = curr;
+            }
+
+            return chords;
+        }
+
+        private void DrawZoomRect(RectBounds box, int argb, bool dashed)
+        {
+            int x0 = (int)Math.Round(box.XMin);
+            int y0 = (int)Math.Round(box.YMin);
+            int x1 = (int)Math.Round(box.XMax);
+            int y1 = (int)Math.Round(box.YMax);
+
+            if (dashed)
+            {
+                this.buffer.DrawDashedLine(x0, y0, x1, y0, 6, 4, argb, 2);
+                this.buffer.DrawDashedLine(x1, y0, x1, y1, 6, 4, argb, 2);
+                this.buffer.DrawDashedLine(x1, y1, x0, y1, 6, 4, argb, 2);
+                this.buffer.DrawDashedLine(x0, y1, x0, y0, 6, 4, argb, 2);
+            }
+            else
+            {
+                this.buffer.DrawLine(x0, y0, x1, y0, argb, 2);
+                this.buffer.DrawLine(x1, y0, x1, y1, argb, 2);
+                this.buffer.DrawLine(x1, y1, x0, y1, argb, 2);
+                this.buffer.DrawLine(x0, y1, x0, y0, argb, 2);
             }
         }
 

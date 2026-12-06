@@ -36,6 +36,7 @@ echo Building TacticsBoard.exe with .NET Framework 4.5 csc.exe (C# 5.0)...
     UI\PlayAnimator.cs ^
     UI\FormationPresets.cs ^
     UI\PitchRenderer.cs ^
+    UI\ZoomViewportRenderer.cs ^
     UI\MainForm.cs ^
     UI\Program.cs
 

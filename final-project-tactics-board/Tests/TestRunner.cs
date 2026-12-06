@@ -38,6 +38,7 @@ namespace TacticsBoard.Tests
                 RunTest("ViewportMapper_ModuleExampleAndValidation", new Action(TestViewportMapper));
                 RunTest("Transform2D_ArrowHeadRotationGeometry", new Action(TestArrowHeadRotationGeometry));
                 RunTest("Transform2D_PitchCenterMirrorRoundTrip", new Action(TestPitchCenterMirrorRoundTrip));
+                RunTest("Pipeline_ClipThenMapViewportBounds", new Action(TestClipThenMapPipelineBounds));
 
                 Console.WriteLine();
                 Console.WriteLine(string.Format("Summary: {0} passed, {1} failed.", passedCount, failedCount));
@@ -561,6 +562,59 @@ namespace TacticsBoard.Tests
             }
             AssertPoint(passArrow.Start.X, passArrow.Start.Y, restoredArrow.Start, "Round-trip arrow start");
             AssertPoint(passArrow.End.X, passArrow.End.Y, restoredArrow.End, "Round-trip arrow end");
+        }
+
+        // ============================================================
+        // 8. Task 04 End-to-End Clip -> ViewportMap Pipeline Test
+        // ============================================================
+
+        private static void TestClipThenMapPipelineBounds()
+        {
+            RectBounds zoomWin = new RectBounds(250.0, 140.0, 600.0, 400.0);
+            RectBounds viewport = new RectBounds(3.0, 3.0, 308.0, 186.0);
+
+            List<Segment2D> pitchSegments = new List<Segment2D>();
+            // Halfway line crossing top & bottom of zoom window
+            pitchSegments.Add(new Segment2D(425.0, 20.0, 425.0, 520.0));
+            // Diagonal pass crossing left & right of zoom window
+            pitchSegments.Add(new Segment2D(100.0, 180.0, 750.0, 360.0));
+            // Fully inside segment
+            pitchSegments.Add(new Segment2D(300.0, 200.0, 500.0, 300.0));
+            // Fully outside left (should be rejected)
+            pitchSegments.Add(new Segment2D(30.0, 50.0, 120.0, 450.0));
+            // Fully outside bottom (should be rejected)
+            pitchSegments.Add(new Segment2D(200.0, 460.0, 700.0, 510.0));
+            // Corner miss (should be rejected)
+            pitchSegments.Add(new Segment2D(200.0, 170.0, 270.0, 110.0));
+
+            int visibleCount = 0;
+            for (int i = 0; i < pitchSegments.Count; i++)
+            {
+                ClippedSegment clipped = CohenSutherlandClipper.Clip(pitchSegments[i], zoomWin);
+                if (!clipped.IsVisible)
+                {
+                    continue;
+                }
+
+                visibleCount++;
+                Segment2D mapped = ViewportMapper.MapSegment(clipped.ToSegment(), zoomWin, viewport);
+
+                AssertTrue(
+                    mapped.Start.X >= viewport.XMin - 1e-6 && mapped.Start.X <= viewport.XMax + 1e-6,
+                    "Mapped start X within viewport bounds (seg " + i + ")");
+                AssertTrue(
+                    mapped.Start.Y >= viewport.YMin - 1e-6 && mapped.Start.Y <= viewport.YMax + 1e-6,
+                    "Mapped start Y within viewport bounds (seg " + i + ")");
+                AssertTrue(
+                    mapped.End.X >= viewport.XMin - 1e-6 && mapped.End.X <= viewport.XMax + 1e-6,
+                    "Mapped end X within viewport bounds (seg " + i + ")");
+                AssertTrue(
+                    mapped.End.Y >= viewport.YMin - 1e-6 && mapped.End.Y <= viewport.YMax + 1e-6,
+                    "Mapped end Y within viewport bounds (seg " + i + ")");
+            }
+
+            // Exactly the first 3 segments intersect zoomWin; the last 3 must be rejected
+            AssertEqual(3, visibleCount, "Visible clipped segment count");
         }
     }
 }
