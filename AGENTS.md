@@ -75,31 +75,31 @@ Each practicum task lives in its own dedicated directory with a self-contained `
     - Pattern matching (`is Type x`, `switch` expressions), `record` types, target-typed `new()`, collection expressions (`[...]`), file-scoped namespaces (`namespace Foo;`), or nullable reference annotations (`string?`, `#nullable enable`).
   - **WinForms Entry Point (.NET 4.5):** Use standard `[STAThread] static void Main()` with `Application.EnableVisualStyles();`, `Application.SetCompatibleTextRenderingDefault(false);`, and `Application.Run(new MainForm());`. Do **NOT** use .NET 6+ APIs such as `ApplicationConfiguration.Initialize()` or `Application.SetHighDpiMode(...)`.
 
-- **Testable Architecture (Zero-Dependency Self-Contained Test Runner):**
+- **Testable Architecture (Keep Repo Clean — Run Tests in `/tmp`):**
   - Separate all pure math, rasterization, clipping, and matrix algorithms into pure C# 5.0 source files under `Core/` (depending only on `System` / `System.Collections.Generic`, with no `System.Windows.Forms` dependency).
-  - Write unit tests as a standalone, zero-dependency C# 5.0 console application (`Tests/TestRunner.cs` with a classic MSBuild 4.0 `Tests.csproj` and `test.bat` using `csc.exe`) containing lightweight `Assert` helpers that print pass/fail results and return exit code `0` on success or `1` on failure.
+  - Do **NOT** commit or leave test folders (`Tests/`, `test.bat`, etc.) inside the repository. Instead, write and run temporary verification tests in `/tmp` (deleted after verification) to verify all algorithms before finishing a task.
 
 - **Verification on Windows 8 & Linux Agent VMs:**
-  - **Windows 8:** Build via `build.bat` (or `msbuild <Project>.csproj`), and run tests via `test.bat` (or `msbuild Tests.csproj` and execute the test `.exe`).
+  - **Windows 8:** Build via `build.bat` (or `msbuild <Project>.csproj`).
   - **Linux Agent VMs (e.g., Jules):**
-    - If Mono (`mcs`/`mono`) is available, compile with `mcs -langversion:5 ...` and execute the test `.exe` with `mono`.
-    - If only the `dotnet` SDK is available on Linux, verify strict C# 5.0 syntax (`<LangVersion>5</LangVersion>`, `<ImplicitUsings>disable</ImplicitUsings>`, `<Nullable>disable</Nullable>`) and run the console test runner via a temporary scratch project outside tracked files (e.g., in `/tmp`), without committing any SDK-style `.csproj` or `.NET 8` targets into the repository.
+    - If Mono (`mcs`/`mono`) is available, compile with `mcs -langversion:5 ...` and run temporary algorithm tests in `/tmp` with `mono`.
+    - If only the `dotnet` SDK is available on Linux, verify strict C# 5.0 syntax (`<LangVersion>5</LangVersion>`, `<ImplicitUsings>disable</ImplicitUsings>`, `<Nullable>disable</Nullable>`) and run temporary algorithm tests via a scratch project in `/tmp`, deleting `/tmp` scratch files afterward and never committing SDK-style `.csproj` or test files into the repository.
 
 - **Error Handling & No-Immediate-Exit Rule (CRITICAL):**
   Every executable and script **MUST** wait for user acknowledgment when an error occurs so the window never flashes and closes before the user can see what went wrong:
   - **WinForms GUI Executables (`Program.cs`):**
     - Call `Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);`, attach handlers to `Application.ThreadException` and `AppDomain.CurrentDomain.UnhandledException`, and wrap startup (`Application.EnableVisualStyles()`, `Application.SetCompatibleTextRenderingDefault(false)`, `Application.Run(new MainForm())`) in `try { ... } catch (Exception ex)`.
     - Display the full error message and stack trace (`ex.ToString()`) in a modal `MessageBox.Show(..., MessageBoxButtons.OK, MessageBoxIcon.Error)` so the process blocks until the user reads the error and clicks OK.
-  - **Console Executables (e.g., `Tests/TestRunner.cs`):**
+  - **Console Executables (if any):**
     - Wrap `Main(string[] args)` in `try { ... } catch (Exception ex)` to print `ex.ToString()` and set exit code `1`.
-    - On any unhandled exception or failed test run (exit code `!= 0`), prompt `"Press Enter to exit..."` and call `Console.ReadLine()` before returning — guarded by `if (!noPause && !Console.IsInputRedirected)` (where `--no-pause` is an optional CLI flag) so interactive Windows 8 runs stay open on error while non-interactive automated/CI runs never hang.
-  - **Batch Scripts (`build.bat`, `test.bat`):**
-    - On any error (`csc.exe` not found, compile failure, or test failure), print the error and run `if /i not "%~1"=="--no-pause" pause` before `exit /b 1` so double-clicking a `.bat` file on Windows 8 keeps the console window open to show the error output.
+    - On any unhandled exception or error exit code (`!= 0`), prompt `"Press Enter to exit..."` and call `Console.ReadLine()` before returning — guarded by `if (!noPause && !Console.IsInputRedirected)` (where `--no-pause` is an optional CLI flag) so interactive Windows 8 runs stay open on error while non-interactive automated/CI runs never hang.
+  - **Batch Scripts (`build.bat`):**
+    - On any error (`csc.exe` not found or compile failure), print the error and run `if /i not "%~1"=="--no-pause" pause` before `exit /b 1` so double-clicking a `.bat` file on Windows 8 keeps the console window open to show the error output.
 
 - **Persistent GDI+ Rendering:** Prefer drawing inside `Paint` event handlers (using `e.Graphics`) or rendering onto a `Bitmap` assigned to a `PictureBox.Image` rather than transient `CreateGraphics()` calls, so graphics survive window repaints/resizes.
 
 ## Coding & Documentation Conventions
 - **Keep It Simple (Tugas Only):** Focus on implementing the *Tugas Praktikum* deliverables cleanly and simply — skip *Latihan* (practice exercises) unless explicitly requested. Avoid unnecessary helper files, decorative banners, or over-engineered UI; keep the code concise, direct, and easy to read for the *Laporan Praktikum*.
 - Write clear, well-commented C# 5.0 code (comments explaining algorithm steps are required for the course's *Laporan Praktikum*).
-- Keep each practicum self-contained inside its own directory (`praktikum-1/`, `praktikum-2/`, `praktikum-3/`, `praktikum-4/`) with its own MSBuild 4.0 `.csproj` and `build.bat` (plus `test.bat` where applicable) so tasks do not interfere with one another.
-- Always verify C# 5.0 compilation and run the test suite before finishing a task.
+- Keep each practicum self-contained inside its own directory (`praktikum-1/`, `praktikum-2/`, `praktikum-3/`, `praktikum-4/`) with its own MSBuild 4.0 `.csproj` and `build.bat` so tasks do not interfere with one another.
+- Always verify C# 5.0 compilation and run temporary `/tmp` algorithm tests before finishing a task.
