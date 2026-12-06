@@ -1,8 +1,7 @@
-[TASK.md](https://github.com/user-attachments/files/35928570/TASK.md)
 # Task: Praktikum 2 — Penggambaran Objek Primitif (Garis & Lingkaran)
 
 ## 1. Objective
-Build a C# Windows Forms (.NET 8) application in this directory (`praktikum-2-primitive-objects/`) that implements **pixel-level rasterization algorithms** for 2D lines and circles from scratch, plus unit tests verifying the generated integer pixel coordinates.
+Build a C# Windows Forms (.NET Framework 4.5, C# 5.0) application in this directory (`praktikum-2/`) that implements **pixel-level rasterization algorithms** for 2D lines and circles from scratch, plus a zero-dependency standalone console test runner verifying the generated integer pixel coordinates.
 
 ## 2. Domain Context & Exact Algorithms (From Module)
 **Rule:** Do **NOT** use `Graphics.DrawLine` or `Graphics.DrawEllipse` to draw the algorithm outputs. Plot individual integer pixels via `g.FillRectangle(Brushes.Black, x, y, 1, 1)` (or `Bitmap.SetPixel` / scaled pixel grid).
@@ -68,8 +67,9 @@ Include two tabs (or main form + secondary tab):
   - Inputs for `X`, `Y`, buttons `Gambarkan Titik`, `Generate` (draws random pixels using `Random`), and `Bersihkan`.
 
 ## 4. Architecture & Verification Requirements
-- Place all 6 rasterization functions in a pure `net8.0` class library (`PrimitiveAlgorithms.cs`) returning `IReadOnlyList<(int X, int Y)>`.
-- Add an xUnit test project (`PrimitiveObjects.Tests`) covering:
+- Place all 6 rasterization functions in a pure C# 5.0 `Core/` module (`Core/PrimitiveAlgorithms.cs`, targeting `.NET Framework 4.5` with no `System.Windows.Forms` dependency) returning `List<PixelPoint>` using an explicit `public struct PixelPoint` (`int X`, `int Y`) — do **not** use C# 7 ValueTuples `(int X, int Y)`.
+- Use classic MSBuild 4.0 (`ToolsVersion="4.0"`, `v4.5`, `<LangVersion>5</LangVersion>`) `.csproj` files plus `build.bat` and `test.bat` scripts using `csc.exe` (`%SystemRoot%\Microsoft.NET\Framework\v4.0.30319\csc.exe`) with zero external dependencies.
+- Add a zero-dependency standalone C# 5.0 console test runner (`Tests/TestRunner.cs` + `Tests.csproj` + `test.bat`) covering:
   - Line endpoints inclusion, horizontal/vertical lines, positive/negative slopes, all 4 quadrants.
   - Circle symmetry, radius 0 and positive radii, pixel count sanity checks for Dasar, Polar, and Bresenham.
-- Ensure `dotnet build` and `dotnet test` pass on Linux.
+- Ensure strict C# 5.0 / .NET Framework 4.5 compilation succeeds cleanly and all tests pass (exit code `0`).

@@ -1,7 +1,7 @@
 # Task: Praktikum 1 — Pemrograman Dasar Grafis dengan C# (GDI+)
 
 ## 1. Objective
-Build a C# Windows Forms (.NET 8) application in this directory (`praktikum-1-gdi-basics/`) demonstrating **GDI+** (`System.Drawing` and `System.Drawing.Drawing2D`) drawing capabilities, covering the exercises (*Latihan*) and both practicum deliverables (*Tugas Praktikum*).
+Build a C# Windows Forms (.NET Framework 4.5, C# 5.0) application in this directory (`praktikum-1/`) demonstrating **GDI+** (`System.Drawing` and `System.Drawing.Drawing2D`) drawing capabilities, covering the exercises (*Latihan*) and both practicum deliverables (*Tugas Praktikum*).
 
 ## 2. Domain Context (From Module)
 - **Coordinate System:** GDI+ uses a screen coordinate system with origin `(0, 0)` at the **top-left** corner, `(width, 0)` at top-right, `(0, height)` at bottom-left, and `(width, height)` at bottom-right.
@@ -30,6 +30,7 @@ Create a single clean WinForms application (e.g., using a `TabControl` or mode s
    - **Strict Constraint:** Use **at least 10 distinct GDI+ drawing commands** (mixing `Draw*` and `Fill*`, `GraphicsPath`, `DrawBezier`/`DrawCurve`, `DrawArc`, `FillPie`, `DrawPolygon`, `DrawString`, etc.). Clearly comment and number each GDI+ command in code.
 
 ## 4. Technical & Quality Requirements
-- Include `<EnableWindowsTargeting>true</EnableWindowsTargeting>` in the `.csproj`.
-- Enable `DoubleBuffered = true` on custom drawing panels to avoid flicker and dispose all `Pen`, `Brush`, `Font`, `GraphicsPath`, and `Region` objects with `using` blocks.
-- Keep drawing logic modular (`DrawSimpleObject(Graphics g)`, `DrawComplexObject(Graphics g)`, etc.) so it can be unit-tested or invoked against an off-screen `Bitmap` if supported, and ensure `dotnet build` succeeds cleanly with zero warnings/errors.
+- Use a classic MSBuild 4.0 (`ToolsVersion="4.0"`) `.csproj` targeting `.NET Framework 4.5` (`<TargetFrameworkVersion>v4.5</TargetFrameworkVersion>`, `<LangVersion>5</LangVersion>`) with explicit `<Compile>` and `<Reference>` entries, plus a `build.bat` script that compiles directly with `csc.exe` (`%SystemRoot%\Microsoft.NET\Framework\v4.0.30319\csc.exe`) with zero external dependencies.
+- Strictly use **C# 5.0** syntax and `.NET Framework 4.5` WinForms APIs (explicit `using` directives, classic `Application.EnableVisualStyles()` / `Application.SetCompatibleTextRenderingDefault(false)` entry point, no C# 6+ features such as `$"..."`, `=>` members, `?.`, or braceless `using var`).
+- Enable `DoubleBuffered = true` on custom drawing panels to avoid flicker and dispose all `Pen`, `Brush`, `Font`, `GraphicsPath`, and `Region` objects with braced `using (...) { ... }` blocks.
+- Keep drawing logic modular (`DrawSimpleObject(Graphics g)`, `DrawComplexObject(Graphics g)`, etc.) so it can be invoked against an off-screen `Bitmap`, and ensure compilation succeeds cleanly with zero warnings/errors under C# 5.0 / .NET 4.5 (`csc.exe` / `msbuild.exe` 4.0).

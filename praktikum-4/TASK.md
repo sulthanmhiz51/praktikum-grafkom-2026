@@ -1,7 +1,7 @@
 # Task: Praktikum 4 — Transformasi Dua Dimensi (Dasar & Homogen 3x3)
 
 ## 1. Objective
-Build a C# Windows Forms (.NET 8) application in this directory (`praktikum-4-2d-transformations/`) implementing both **4.1 Transformasi Dua Dimensi Dasar** and **4.2 Transformasi Dua Dimensi Lanjut (Koordinat Homogen 3x3)**, along with custom matrix multiplication (`Algoritma 4.1`) and comprehensive xUnit tests.
+Build a C# Windows Forms (.NET Framework 4.5, C# 5.0) application in this directory (`praktikum-4/`) implementing both **4.1 Transformasi Dua Dimensi Dasar** and **4.2 Transformasi Dua Dimensi Lanjut (Koordinat Homogen 3x3)**, along with custom matrix multiplication (`Algoritma 4.1`) and a comprehensive zero-dependency standalone console test runner.
 
 ## 2. Domain Context & Exact Math (From Module)
 **Convention:** The module uses **row vectors** post-multiplied by transformation matrices:
@@ -58,10 +58,11 @@ Create a clean WinForms app with two modes/tabs (or unified app supporting both 
   - Display vertex coordinate labels on both canvases.
 
 ## 4. Architecture & Verification Requirements
-- Put `MatrixMath` (general $n \times m$ multiplication) and `Transform2D` (all basic and $3 \times 3$ homogeneous builders) in a pure `net8.0` library.
-- Add an xUnit test project (`Transformations2D.Tests`) verifying:
+- Put `MatrixMath` (general $n \times m$ multiplication), `Transform2D` (all basic and $3 \times 3$ homogeneous builders), and value types (e.g., `Point2D` — do **not** use C# 7 ValueTuples) in a pure C# 5.0 `Core/` folder targeting `.NET Framework 4.5` (no `System.Windows.Forms` dependency).
+- Use classic MSBuild 4.0 (`ToolsVersion="4.0"`, `v4.5`, `<LangVersion>5</LangVersion>`) `.csproj` files plus `build.bat` and `test.bat` scripts using `csc.exe` (`%SystemRoot%\Microsoft.NET\Framework\v4.0.30319\csc.exe`) with zero external dependencies.
+- Add a zero-dependency standalone C# 5.0 console test runner (`Tests/TestRunner.cs` + `Tests.csproj` + `test.bat`) verifying:
   - Matrix multiplication (including the module's $2 \times 2$ example: `[[8,7],[6,10]] x [[4,3],[2,1]] = [[46,31],[44,28]]` — note verify exact values from `Algoritma 4.1`).
   - Translation, CCW/CW 90° and 180° rotations, all 4 main-axis reflections, scaling.
   - Arbitrary-center rotation (e.g., rotating a point around itself yields the same point; 90° around `(2, 2)`).
   - Arbitrary-line reflection (e.g., reflecting `(0, 2)` across $y = x + 1$, or verifying double-reflection returns the original point).
-- Ensure `dotnet build` and `dotnet test` pass on Linux.
+- Ensure strict C# 5.0 / .NET Framework 4.5 compilation succeeds cleanly and all tests pass (exit code `0`).
